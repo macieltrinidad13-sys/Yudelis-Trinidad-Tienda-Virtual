@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ShopMaster Pro 🛒</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <style>
+    body { font-family: 'Segoe UI', sans-serif; background: #f4f7f6; }
+    .primary-bg { background: #2563eb !important; }
+    .card-img-top { height: 180px; object-fit: contain; padding: 15px; background: white; }
+    .card { transition: transform 0.2s; border: none; }
+    .card:hover { transform: translateY(-5px); }
+    #cart-sidebar { position: fixed; top: 0; right: -400px; width: 380px; height: 100%; background: white; box-shadow: -10px 0 30px rgba(0,0,0,0.1); transition: 0.4s; z-index: 1060; overflow-y: auto; }
+    #cart-sidebar.show { right: 0; }
+    .search-container { max-width: 600px; margin: -25px auto 30px; }
+  </style>
+</head>
+<body>
+
+  <header class="primary-bg text-white py-5 text-center">
+    <h1 class="display-5 fw-bold"><i class="fas fa-shopping-bag"></i> ShopMaster</h1>
+    <p class="lead">Tu marketplace inteligente</p>
+  </header>
+
+  <div class="container">
+    <div class="search-container">
+      <div class="input-group input-group-lg shadow-sm">
+        <span class="input-group-text bg-white border-0"><i class="fas fa-search text-muted"></i></span>
+        <input type="text" id="searchInput" class="form-control border-0" placeholder="Buscar productos por nombre o categoría...">
+      </div>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+      <h2 id="sectionTitle">Todos los productos</h2>
+      <button id="btnCart" class="btn btn-dark rounded-pill px-4">
+        <i class="fas fa-cart-shopping me-2"></i><span id="cartCount">0</span>
+      </button>
+    </div>
+
+    <div class="row" id="productsContainer">
+      </div>
+  </div>
+
+  <div class="modal fade" id="productModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 shadow">
+        <div class="modal-body p-4 text-center">
+          <img id="modalImg" class="img-fluid mb-3" style="max-height: 250px;">
+          <h4 id="modalTitle" class="fw-bold"></h4>
+          <p id="modalDesc" class="text-muted small px-3"></p>
+          <div class="d-flex justify-content-center align-items-center gap-3 mt-3">
+            <h3 class="text-primary mb-0">$<span id="modalPrice"></span></h3>
+            <input type="number" id="qty" class="form-control text-center" style="width: 70px;" value="1" min="1">
+          </div>
+          <button id="btnAddToCart" class="btn btn-primary w-100 mt-4 py-2">Agregar al carrito</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="cart-sidebar" class="p-4">
+    <div class="d-flex justify-content-between align-items-center border-bottom pb-3 mb-4">
+      <h4 class="mb-0">Tu pedido</h4>
+      <button id="btnCloseCart" class="btn-close"></button>
+    </div>
+    <div id="cartItems"></div>
+    <div class="mt-auto border-top pt-3">
+      <div class="d-flex justify-content-between mb-3">
+        <span class="h5">Total:</span>
+        <span class="h5 text-primary">$<span id="cartTotal">0.00</span></span>
+      </div>
+      <button id="btnCheckout" class="btn btn-success w-100 py-3 fw-bold">FINALIZAR COMPRA</button>
+    </div>
+  </div>
+
+  <div class="modal fade" id="paymentModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-content">
+        <div class="modal-body">
+          <h5 class="mb-3 text-center">Datos de pago</h5>
+          <form id="paymentForm">
+            <input type="text" id="fullName" class="form-control mb-2" placeholder="Nombre completo" required>
+            <input type="text" id="cardNumber" class="form-control mb-2" placeholder="0000 0000 0000 0000" maxlength="19" required>
+            <div class="row g-2">
+              <div class="col-7"><input type="text" id="expiry" class="form-control" placeholder="MM/AA" maxlength="5" required></div>
+              <div class="col-5"><input type="text" id="cvc" class="form-control" placeholder="CVC" maxlength="3" required></div>
+            </div>
+            <button type="submit" class="btn btn-primary w-100 mt-3">Pagar ahora</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    const { jsPDF } = window.jspdf;
+    let allProducts = [];
+    let cart = JSON.parse(localStorage.getItem('cart')) || [];
+    let currentProduct = null;
+
+    // Obtener productos
+    fetch('https://fakestoreapi.com/products')
+      .then(res => res.json())
+      .then(data => {
+        allProducts = data;
+        displayProducts(allProducts);
+      });
+
+    function displayProducts(products) {
+      const container = document.getElementById('productsContainer');
+      container.innerHTML = products.length ? '' : '<p class="text-center mt-5">No se encontraron productos.</p>';
+      
+      products.forEach(p => {
+        container.innerHTML += `
+          <div class="col-sm-6 col-md-4 col-lg-3 mb-4">
+            <div class="card h-100 shadow-sm">
+              <img src="${p.image}" class="card-img-top" alt="${p.title}">
+              <div class="card-body d-flex flex-column">
+                <p class="text-uppercase text-muted x-small mb-1" style="font-size: 0.7rem">${p.category}</p>
+                <h6 class="card-title mb-2 fw-bold">${p.title.slice(0, 35)}...</h6>
+                <div class="mt-auto">
+                  <p class="text-primary fw-bold mb-2">$${p.price.toFixed(2)}</p>
+                  <button onclick="showDetail(${p.id})" class="btn btn-sm btn-outline-primary w-100">Ver producto</button>
+                </div>
+              </div>
+            </div>
+          </div>`;
+      });
+    }
+
+    // Lógica de Búsqueda
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      const term = e.target.value.toLowerCase();
+      const filtered = allProducts.filter(p => 
+        p.title.toLowerCase().includes(term) || 
+        p.category.toLowerCase().includes(term)
+      );
+      displayProducts(filtered);
+    });
+
+    function showDetail(id) {
+      currentProduct = allProducts.find(p => p.id === id);
+      document.getElementById('modalImg').src = currentProduct.image;
+      document.getElementById('modalTitle').innerText = currentProduct.title;
+      document.getElementById('modalDesc').innerText = currentProduct.description;
+      document.getElementById('modalPrice').innerText = currentProduct.price.toFixed(2);
+      document.getElementById('qty').value = 1;
+      new bootstrap.Modal('#productModal').show();
+    }
+
+    document.getElementById('btnAddToCart').onclick = () => {
+      const qty = parseInt(document.getElementById('qty').value);
+      const exists = cart.find(i => i.id === currentProduct.id);
+      exists ? exists.quantity += qty : cart.push({...currentProduct, quantity: qty});
+      updateUI();
+      bootstrap.Modal.getInstance('#productModal').hide();
+    };
+
+    function updateUI() {
+      localStorage.setItem('cart', JSON.stringify(cart));
+      document.getElementById('cartCount').innerText = cart.reduce((s, i) => s + i.quantity, 0);
+      let html = '', total = 0;
+      cart.forEach((i, idx) => {
+        total += i.price * i.quantity;
+        html += `
+          <div class="d-flex align-items-center mb-3 p-2 bg-light rounded">
+            <img src="${i.image}" style="width: 40px; height: 40px; object-fit: contain;" class="me-2">
+            <div class="flex-grow-1">
+              <div class="small fw-bold text-truncate" style="max-width: 180px;">${i.title}</div>
+              <div class="small text-muted">${i.quantity} x $${i.price.toFixed(2)}</div>
+            </div>
+            <button class="btn btn-sm text-danger" onclick="removeItem(${idx})"><i class="fas fa-trash"></i></button>
+          </div>`;
+      });
+      document.getElementById('cartItems').innerHTML = html || '<p class="text-center py-5">Tu carrito está vacío</p>';
+      document.getElementById('cartTotal').innerText = total.toFixed(2);
+    }
+
+    const removeItem = (idx) => { cart.splice(idx, 1); updateUI(); };
+    document.getElementById('btnCart').onclick = () => document.getElementById('cart-sidebar').classList.add('show');
+    document.getElementById('btnCloseCart').onclick = () => document.getElementById('cart-sidebar').classList.remove('show');
+    document.getElementById('btnCheckout').onclick = () => cart.length && new bootstrap.Modal('#paymentModal').show();
+
+    // Formateo de Tarjeta
+    document.getElementById('cardNumber').oninput = e => {
+      e.target.value = e.target.value.replace(/\D/g, '').replace(/(.{4})/g, '$1 ').trim();
+    };
+
+    document.getElementById('paymentForm').onsubmit = e => {
+      e.preventDefault();
+      const h = 80 + (cart.length * 15);
+      const doc = new jsPDF({ unit: 'mm', format: [58, h] });
+      doc.setFontSize(10); doc.text("SHOPMASTER", 29, 10, {align:'center'});
+      doc.setFontSize(8); doc.text("Ticket de compra", 29, 15, {align:'center'});
+      let y = 25;
+      cart.forEach(i => {
+        doc.text(`${i.quantity}x ${i.title.slice(0,18)}...`, 5, y);
+        doc.text(`$${(i.price*i.quantity).toFixed(2)}`, 53, y, {align:'right'});
+        y += 7;
+      });
+      doc.setFontSize(10);
+      doc.text(`TOTAL: $${document.getElementById('cartTotal').innerText}`, 5, y + 10);
+      doc.save('recibo-compra.pdf');
+      cart = []; updateUI();
+      alert("¡Gracias por su compra!");
+      location.reload();
+    };
+
+    updateUI();
+  </script>
+</body>
+</html>
